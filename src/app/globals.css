@@ -1,26 +1,422 @@
 @import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
 
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, :root:has(> head > meta[name="color-scheme"][content="dark"]) *));
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FROZEN CANVAS TOKENS — DO NOT MODIFY
+   These values are intentionally kept at the original palette so the canvas,
+   its React Flow elements, inspectors, context menus, snapshots drawer, and
+   portaled dialogs/popovers remain visually identical.
+   ═══════════════════════════════════════════════════════════════════════════ */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  color-scheme: light dark;
+  --bg: light-dark(#f8f9fb, #0b0d11);
+  --surface: light-dark(#ffffff, #12151c);
+  --surface-2: light-dark(#f1f3f7, #181c26);
+  --surface-3: light-dark(#e9ecf2, #202533);
+  --border: light-dark(#e4e7ee, #262c3a);
+  --border-strong: light-dark(#cbd2df, #353d50);
+  --fg: light-dark(#111318, #f3f5f8);
+  --fg-muted: light-dark(#5b6475, #9aa3b2);
+  --fg-subtle: light-dark(#8790a0, #6c7587);
+  --accent: light-dark(#4f46e5, #6366f1);
+  --accent-hover: light-dark(#4338ca, #7577f5);
+  --accent-soft: light-dark(#eef2ff, #1e1f3a);
+  --canvas-bg: light-dark(#f4f5f8, #0d1016);
+  --canvas-dot: light-dark(#cfd5e2, #232a38);
+  --success: light-dark(#059669, #34d399);
+  --warning: light-dark(#d97706, #fbbf24);
+  --danger: light-dark(#e11d48, #fb7185);
+
+  /* ═══════════════════════════════════════════════════════════════════════
+     NEW STUDIO WORKSPACE TOKENS (Light) — Everything outside the canvas
+     ═══════════════════════════════════════════════════════════════════════ */
+  --st-page: #F7F7F4;
+  --st-surface: #FFFFFF;
+  --st-surface-2: #F0F0EB;
+  --st-surface-3: #E7E7E0;
+  --st-border: #E4E4DE;
+  --st-border-strong: #CDCDC5;
+  --st-fg: #16181D;
+  --st-fg-muted: #5C616B;
+  --st-fg-subtle: #6E737D;
+  --st-accent: #3650E0;
+  --st-accent-hover: #2B42C4;
+  --st-accent-soft: #ECF0FD;
+  --st-accent-fg: #FFFFFF;
+
+  /* Deep ink sidebar (light mode) */
+  --st-sidebar: #14161F;
+  --st-sidebar-surface: #1D202C;
+  --st-sidebar-hover: #242838;
+  --st-sidebar-border: #282C3C;
+  --st-sidebar-fg: #ECEEF3;
+  --st-sidebar-muted: #98A0B4;
+  --st-sidebar-subtle: #6E768A;
+  --st-sidebar-active-bg: #232B4A;
+  --st-sidebar-active-fg: #FFFFFF;
+  --st-sidebar-active-bar: #6E85FF;
+
+  /* Semantic status (WCAG AA on light surface) */
+  --st-green: #16794C;
+  --st-green-soft: #E8F4EE;
+  --st-green-border: #BDE2D0;
+  --st-amber: #9A5B00;
+  --st-amber-soft: #FDF2DF;
+  --st-amber-border: #F2D3A0;
+  --st-red: #C2362F;
+  --st-red-soft: #FCEAE9;
+  --st-red-border: #F1C0BD;
+  --st-violet: #6D45C9;
+  --st-violet-soft: #F1ECFB;
+  --st-violet-border: #D5C7F2;
+
+  /* Shape radii */
+  --st-radius-control: 6px;
+  --st-radius-panel: 10px;
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+:root:has(> head > meta[name="color-scheme"][content="dark"]) {
+  color-scheme: dark;
+  --st-page: #0F1116;
+  --st-surface: #171A21;
+  --st-surface-2: #1E222C;
+  --st-surface-3: #252A36;
+  --st-border: #2A2E38;
+  --st-border-strong: #3A404F;
+  --st-fg: #ECEDF0;
+  --st-fg-muted: #9BA2B0;
+  --st-fg-subtle: #7A8291;
+  --st-accent: #8193FF;
+  --st-accent-hover: #96A6FF;
+  --st-accent-soft: #1E2440;
+  --st-accent-fg: #0F1116;
+
+  --st-sidebar: #0B0D12;
+  --st-sidebar-surface: #141720;
+  --st-sidebar-hover: #1B1F2C;
+  --st-sidebar-border: #222633;
+  --st-sidebar-fg: #ECEDF0;
+  --st-sidebar-muted: #8E96A8;
+  --st-sidebar-subtle: #666E80;
+  --st-sidebar-active-bg: #1D2440;
+  --st-sidebar-active-fg: #FFFFFF;
+  --st-sidebar-active-bar: #8193FF;
+
+  --st-green: #4CC38A;
+  --st-green-soft: #13281E;
+  --st-green-border: #214A36;
+  --st-amber: #F0B44C;
+  --st-amber-soft: #2A2010;
+  --st-amber-border: #4D3816;
+  --st-red: #F27973;
+  --st-red-soft: #2D1817;
+  --st-red-border: #552826;
+  --st-violet: #B197F5;
+  --st-violet-soft: #221C35;
+  --st-violet-border: #3E3163;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+  :root:not(:has(> head > meta[name="color-scheme"][content="light"])) {
+    --st-page: #0F1116;
+    --st-surface: #171A21;
+    --st-surface-2: #1E222C;
+    --st-surface-3: #252A36;
+    --st-border: #2A2E38;
+    --st-border-strong: #3A404F;
+    --st-fg: #ECEDF0;
+    --st-fg-muted: #9BA2B0;
+    --st-fg-subtle: #7A8291;
+    --st-accent: #8193FF;
+    --st-accent-hover: #96A6FF;
+    --st-accent-soft: #1E2440;
+    --st-accent-fg: #0F1116;
+
+    --st-sidebar: #0B0D12;
+    --st-sidebar-surface: #141720;
+    --st-sidebar-hover: #1B1F2C;
+    --st-sidebar-border: #222633;
+    --st-sidebar-fg: #ECEDF0;
+    --st-sidebar-muted: #8E96A8;
+    --st-sidebar-subtle: #666E80;
+    --st-sidebar-active-bg: #1D2440;
+    --st-sidebar-active-fg: #FFFFFF;
+    --st-sidebar-active-bar: #8193FF;
+
+    --st-green: #4CC38A;
+    --st-green-soft: #13281E;
+    --st-green-border: #214A36;
+    --st-amber: #F0B44C;
+    --st-amber-soft: #2A2010;
+    --st-amber-border: #4D3816;
+    --st-red: #F27973;
+    --st-red-soft: #2D1817;
+    --st-red-border: #552826;
+    --st-violet: #B197F5;
+    --st-violet-soft: #221C35;
+    --st-violet-border: #3E3163;
   }
 }
 
+:root:has(> head > meta[name="color-scheme"][content="light"]) {
+  color-scheme: light;
+}
+
+/* Explicit canvas isolation wrapper — locks original canvas tokens & font */
+.canvas-frozen-scope {
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  background-color: var(--bg);
+  color: var(--fg);
+  --bg: light-dark(#f8f9fb, #0b0d11);
+  --surface: light-dark(#ffffff, #12151c);
+  --surface-2: light-dark(#f1f3f7, #181c26);
+  --surface-3: light-dark(#e9ecf2, #202533);
+  --border: light-dark(#e4e7ee, #262c3a);
+  --border-strong: light-dark(#cbd2df, #353d50);
+  --fg: light-dark(#111318, #f3f5f8);
+  --fg-muted: light-dark(#5b6475, #9aa3b2);
+  --fg-subtle: light-dark(#8790a0, #6c7587);
+  --accent: light-dark(#4f46e5, #6366f1);
+  --accent-hover: light-dark(#4338ca, #7577f5);
+  --accent-soft: light-dark(#eef2ff, #1e1f3a);
+  --canvas-bg: light-dark(#f4f5f8, #0d1016);
+  --canvas-dot: light-dark(#cfd5e2, #232a38);
+  --success: light-dark(#059669, #34d399);
+  --warning: light-dark(#d97706, #fbbf24);
+  --danger: light-dark(#e11d48, #fb7185);
+}
+
+@theme inline {
+  --color-background: var(--st-page);
+  --color-surface: var(--st-surface);
+  --color-surface-2: var(--st-surface-2);
+  --color-surface-3: var(--st-surface-3);
+  --color-border: var(--st-border);
+  --color-border-strong: var(--st-border-strong);
+  --color-foreground: var(--st-fg);
+  --color-muted: var(--st-fg-muted);
+  --color-subtle: var(--st-fg-subtle);
+  --color-accent: var(--st-accent);
+  --color-accent-hover: var(--st-accent-hover);
+  --color-accent-soft: var(--st-accent-soft);
+  --font-display: var(--font-bricolage), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--st-page);
+  color: var(--st-fg);
+  font-family: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+.font-display {
+  font-family: var(--font-bricolage), var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+/* Native <dialog> — frozen default styling for canvas dialogs */
+dialog:modal {
+  overscroll-behavior: contain;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  box-shadow: 0 24px 64px -12px rgba(0, 0, 0, 0.28);
+  padding: 0;
+  max-width: min(94vw, 640px);
+  width: 100%;
+  margin: auto;
+}
+
+dialog::backdrop {
+  background: rgba(10, 12, 18, 0.45);
+  backdrop-filter: blur(2px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Studio-scoped dialog (outside canvas) */
+dialog.studio-dialog:modal {
+  background: var(--st-surface);
+  color: var(--st-fg);
+  border: 1px solid var(--st-border);
+  border-radius: 10px;
+  box-shadow: 0 20px 48px -16px rgba(20, 22, 31, 0.22);
+}
+
+dialog.studio-dialog::backdrop {
+  background: rgba(14, 16, 24, 0.42);
+  backdrop-filter: blur(1px);
+}
+
+/* Responsive @container table styling (studio refined) */
+.table-wrapper {
+  overflow: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.data-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background: var(--st-surface-2);
+}
+
+.data-table th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--st-fg-muted);
+  letter-spacing: 0.01em;
+  padding: 0.6rem 0.875rem;
+  border-bottom: 1px solid var(--st-border);
+  white-space: nowrap;
+}
+
+.data-table td {
+  font-size: 0.8125rem;
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid var(--st-border);
+  vertical-align: middle;
+  color: var(--st-fg);
+}
+
+.data-table tbody tr:hover td {
+  background: var(--st-surface-2);
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FROZEN REACT FLOW CANVAS STYLES — DO NOT MODIFY
+   ═══════════════════════════════════════════════════════════════════════════ */
+.react-flow {
+  background: var(--canvas-bg) !important;
+}
+
+.react-flow__controls {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 0.625rem !important;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08) !important;
+}
+
+.react-flow__controls-button {
+  background: var(--surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+  color: var(--fg) !important;
+  fill: var(--fg) !important;
+}
+
+.react-flow__controls-button:hover {
+  background: var(--surface-2) !important;
+}
+
+.react-flow__minimap {
+  background: var(--surface) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 0.625rem !important;
+  overflow: hidden;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08) !important;
+}
+
+.react-flow__attribution {
+  display: none !important;
+}
+
+.react-flow__handle {
+  width: 11px !important;
+  height: 11px !important;
+  background: var(--surface) !important;
+  border: 2px solid var(--accent) !important;
+  z-index: 25 !important;
+  transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.react-flow__handle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+}
+
+.react-flow__handle:hover {
+  transform: scale(1.28);
+  background: var(--accent) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+
+@keyframes flowDashMove {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.flow-edge-animated {
+  animation: flowDashMove 1.1s linear infinite;
+}
+
+@keyframes canvasNodePulse {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent);
+  }
+  70% {
+    box-shadow: 0 0 0 14px transparent;
+  }
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+.node-highlighted {
+  animation: canvasNodePulse 1.1s ease-out 3;
+  outline: 2.5px solid var(--accent) !important;
+  outline-offset: 2px;
+}
+
+/* Tabular figures for metrics, progress, hours */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--st-border-strong);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--st-fg-subtle);
 }
