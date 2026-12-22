@@ -13,6 +13,8 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.3",
+    "@liveblocks/client": "^3.25.4",
+    "@liveblocks/node": "^3.25.4",
     "@neondatabase/serverless": "^1.2.2",
     "@xyflow/react": "^13.1.0",
     "class-variance-authority": "^0.7.1",

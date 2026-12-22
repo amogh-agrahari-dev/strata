@@ -41,6 +41,22 @@ Why **Railway** (or **Render**) instead of serverless Vercel right now?
 
 ---
 
+### Step: Configure Appwrite Storage (Reliable Cloud File Uploads)
+
+When running on **Render Free Tier**, **Railway**, or **Vercel**, setting Appwrite Storage keeps all uploaded files, PDFs, and images permanently stored outside the app container:
+
+1. Create a free account/project at [cloud.appwrite.io](https://cloud.appwrite.io).
+2. Go to **Storage** → **Create Bucket** (e.g. `strata-files`). Set max file size to 20 MB (you can keep it private — Strata serves files securely through `/api/files/[fileId]` with RBAC checks!).
+3. Go to **Settings** → **API Keys** → **Create API Key** with scopes: `files.read`, `files.write`.
+4. Add these 4 environment variables on Render/Railway/Vercel:
+   - `APPWRITE_ENDPOINT` = `https://cloud.appwrite.io/v1` (or your regional endpoint like `https://fra.cloud.appwrite.io/v1`)
+   - `APPWRITE_PROJECT_ID` = your Project ID
+   - `APPWRITE_BUCKET_ID` = your Bucket ID
+   - `APPWRITE_API_KEY` = your server API key
+5. Redeploy. Check `/api/health` — it will show `"storage": "appwrite"`.
+
+---
+
 ### Option C: Vercel + Neon (If You Prefer Vercel)
 
 Strata works on Vercel with **Neon PostgreSQL**, with two caveats to keep in mind:

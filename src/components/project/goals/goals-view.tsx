@@ -56,6 +56,9 @@ export function GoalsView() {
 
   const [depSourceId, setDepSourceId] = useState("");
   const [depType, setDepType] = useState("finish_to_start");
+  const [goalToDelete, setGoalToDelete] = useState<ProjectGoal | null>(null);
+  const [cascadeDelete, setCascadeDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const memberMap = useMemo(
     () => new Map(data.members.map((m) => [m.userId, m])),
@@ -120,14 +123,50 @@ export function GoalsView() {
     await refresh();
   }
 
-  async function deleteGoal(goalId: string) {
-    const res = await fetch(`/api/projects/${data.project.id}/goals/${goalId}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setSelectedGoalId(null);
+  function countDescendants(rootId: string): number {
+    let count = 0;
+    const stack = [rootId];
+    const visited = new Set([rootId]);
+    while (stack.length > 0) {
+      const curr = stack.pop()!;
+      for (const child of childrenByParent.get(curr) ?? []) {
+        if (!visited.has(child.id)) {
+          visited.add(child.id);
+          count++;
+          stack.push(child.id);
+        }
+      }
+    }
+    return count;
+  }
+
+  async function confirmDeleteGoal() {
+    if (!goalToDelete) return;
+    setDeleting(true);
+    try {
+      const qs = cascadeDelete ? "?cascade=true" : "";
+      const res = await fetch(
+        `/api/projects/${data.project.id}/goals/${goalToDelete.id}${qs}`,
+        { method: "DELETE" }
+      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast(json.error || "Could not delete goal", "error");
+        return;
+      }
+      if (selectedGoalId === goalToDelete.id) setSelectedGoalId(null);
+      const deletedTitle = goalToDelete.title;
+      setGoalToDelete(null);
+      setCascadeDelete(false);
       await refresh();
-      toast("Goal deleted", "success");
+      toast(
+        json.deletedCount > 1
+          ? `Deleted "${deletedTitle}" and ${json.deletedCount - 1} sub-goals`
+          : `Deleted goal "${deletedTitle}"`,
+        "success"
+      );
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -170,6 +209,12 @@ export function GoalsView() {
     }
     setBoardPicker(null);
     await refresh();
+    const extra = Math.max(0, (json.addedNodesCount ?? 1) - (json.alreadyExists ? 0 : 1));
+    if (extra > 0) {
+      toast(`Added goal and ${extra} connected ${extra === 1 ? "sub-goal" : "sub-goals"} to board`, "success");
+    } else if (!json.alreadyExists) {
+      toast("Added goal to board", "success");
+    }
     router.push(
       `/projects/${data.project.id}/canvas?boardId=${boardId}&focusNodeId=${json.node.id}`
     );
@@ -290,17 +335,31 @@ export function GoalsView() {
               <span className="hidden sm:inline">Canvas</span>
             </button>
             {canEdit && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCreateParentId(g.id);
-                  setCreateOpen(true);
-                }}
-                title="Add nested sub-goal"
-                className="rounded p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--fg)] cursor-pointer"
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCreateParentId(g.id);
+                    setCreateOpen(true);
+                  }}
+                  title="Add nested sub-goal"
+                  className="rounded p-1 text-[var(--fg-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--fg)] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCascadeDelete(false);
+                    setGoalToDelete(g);
+                  }}
+                  title="Delete goal"
+                  aria-label={`Delete goal ${g.title}`}
+                  className="rounded p-1 text-[var(--fg-subtle)] hover:bg-rose-500/10 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -392,6 +451,7 @@ export function GoalsView() {
                     <th>Owner</th>
                     <th>Due</th>
                     <th>Canvas</th>
+                    {canEdit && <th className="w-10" aria-label="Actions" />}
                   </tr>
                 </thead>
                 <tbody>
@@ -456,6 +516,23 @@ export function GoalsView() {
                             <LayoutGrid className="h-3 w-3" /> Open
                           </button>
                         </td>
+                        {canEdit && (
+                          <td>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setCascadeDelete(false);
+                                setGoalToDelete(g);
+                              }}
+                              title="Delete goal"
+                              aria-label={`Delete goal ${g.title}`}
+                              className="rounded p-1 text-[var(--fg-subtle)] hover:bg-rose-500/10 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -509,10 +586,16 @@ export function GoalsView() {
             <div className="flex items-center gap-1">
               {canEdit && (
                 <button
-                  onClick={() => deleteGoal(selectedGoal.id)}
-                  className="p-1 rounded hover:bg-rose-500/10 text-[var(--fg-muted)] hover:text-rose-500 cursor-pointer"
+                  onClick={() => {
+                    setCascadeDelete(false);
+                    setGoalToDelete(selectedGoal);
+                  }}
+                  title="Delete goal"
+                  aria-label="Delete goal"
+                  className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium text-rose-600 hover:bg-rose-500/10 dark:text-rose-400 cursor-pointer"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
+                  Delete
                 </button>
               )}
               <button
@@ -791,6 +874,83 @@ export function GoalsView() {
             </div>
           )}
         </div>
+      </Modal>
+
+      {/* Delete Goal Confirmation Modal */}
+      <Modal
+        open={Boolean(goalToDelete)}
+        onClose={() => {
+          setGoalToDelete(null);
+          setCascadeDelete(false);
+        }}
+        title="Delete goal?"
+        maxWidth="440px"
+      >
+        {goalToDelete && (() => {
+          const descendantCount = countDescendants(goalToDelete.id);
+          const linkedTasksCount = data.tasks.filter((t) => t.goalId === goalToDelete.id).length;
+          return (
+            <div className="space-y-4">
+              <p className="text-[13px] text-[var(--fg)] leading-relaxed">
+                Are you sure you want to delete{" "}
+                <strong>&ldquo;{goalToDelete.title}&rdquo;</strong>? Any linked canvas
+                blocks for this goal will also be removed, and project progress will recalculate.
+              </p>
+
+              {(descendantCount > 0 || linkedTasksCount > 0) && (
+                <div className="rounded-lg border border-[var(--border)] bg-[var(--surface-2)]/60 p-3 space-y-2 text-xs">
+                  {linkedTasksCount > 0 && (
+                    <div className="text-[var(--fg-muted)]">
+                      {linkedTasksCount} linked {linkedTasksCount === 1 ? "task" : "tasks"} will
+                      be kept and unlinked from this goal.
+                    </div>
+                  )}
+                  {descendantCount > 0 && (
+                    <label className="flex items-start gap-2 cursor-pointer text-[var(--fg)]">
+                      <input
+                        type="checkbox"
+                        checked={cascadeDelete}
+                        onChange={(e) => setCascadeDelete(e.target.checked)}
+                        className="mt-0.5 accent-rose-600"
+                      />
+                      <span>
+                        Also delete <strong>{descendantCount}</strong> nested{" "}
+                        {descendantCount === 1 ? "sub-goal" : "sub-goals"} (otherwise they move up
+                        one level).
+                      </span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  autoFocus
+                  onClick={() => {
+                    setGoalToDelete(null);
+                    setCascadeDelete(false);
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  disabled={deleting}
+                  onClick={confirmDeleteGoal}
+                >
+                  {deleting
+                    ? "Deleting..."
+                    : cascadeDelete && descendantCount > 0
+                      ? `Delete goal + ${descendantCount} sub-goals`
+                      : "Delete goal"}
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       </Modal>
     </div>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -140,6 +140,7 @@ function CanvasWorkspaceInner() {
     canManage,
   } = useProject();
   const { toast } = useToast();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const rf = useReactFlow();
 
@@ -187,7 +188,17 @@ function CanvasWorkspaceInner() {
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dirtyRef = useRef(false);
   const isHydratingRef = useRef(false);
+  const loadedBoardIdRef = useRef<string | null>(null);
+  const nodesRef = useRef<Node[]>([]);
+  const edgesRef = useRef<Edge[]>([]);
+  const lastCenteredNodeRef = useRef<string | null>(null);
+  const lastSearchKeyRef = useRef<string>("");
+  const loadSeqRef = useRef(0);
+  const qNodeRef = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  nodesRef.current = nodes;
+  edgesRef.current = edges;
   const quickSpawnRef = useRef<
     ((nodeId: string, dir: "right" | "bottom" | "left" | "top") => void) | null
   >(null);
@@ -203,18 +214,23 @@ function CanvasWorkspaceInner() {
       ? activeBoardId
       : data.boards[0]?.id ?? null;
 
-  // Apply URL query parameters for bidirectional Goal/Task -> Canvas jump
+  // Apply URL query parameters ONLY when search params actually change (never hijack sidebar board switching!)
+  const qBoard = searchParams.get("boardId");
+  const qNode = searchParams.get("focusNodeId");
+  qNodeRef.current = qNode;
   useEffect(() => {
-    const qBoard = searchParams.get("boardId");
-    const qNode = searchParams.get("focusNodeId");
-    if (qBoard && data.boards.some((b) => b.id === qBoard) && qBoard !== activeBoardId) {
+    const key = `${qBoard ?? ""}|${qNode ?? ""}`;
+    if (key === lastSearchKeyRef.current) return;
+    lastSearchKeyRef.current = key;
+    if (qBoard && data.boards.some((b) => b.id === qBoard)) {
       setActiveBoardId(qBoard);
     }
     if (qNode) {
+      lastCenteredNodeRef.current = null;
       setHighlightedNodeId(qNode);
       setSelectedNodeId(qNode);
     }
-  }, [searchParams, data.boards, activeBoardId, setActiveBoardId, setHighlightedNodeId]);
+  }, [qBoard, qNode, data.boards, setActiveBoardId, setHighlightedNodeId]);
 
   const toFlowEdge = useCallback((e: RawCanvasEdge): Edge => {
     return {
@@ -287,37 +303,57 @@ function CanvasWorkspaceInner() {
 
   const loadBoard = useCallback(
     async (boardId: string, preserveViewport = false) => {
+      const seq = ++loadSeqRef.current;
+      // Cancel any queued autosave from the previous board before loading
+      if (saveTimerRef.current) {
+        clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      dirtyRef.current = false;
       setLoadingBoard(true);
       isHydratingRef.current = true;
       try {
         const res = await fetch(`/api/projects/${data.project.id}/boards/${boardId}/canvas`, {
           cache: "no-store",
         });
-        if (!res.ok) return;
+        if (!res.ok || seq !== loadSeqRef.current) return;
         const json = await res.json();
+        if (seq !== loadSeqRef.current) return;
         const flowNodes = toFlowNodes(json.frames ?? [], json.nodes ?? []);
         const flowEdges = (json.edges ?? []).map((e: RawCanvasEdge) => toFlowEdge(e));
+        nodesRef.current = flowNodes;
+        edgesRef.current = flowEdges;
+        loadedBoardIdRef.current = boardId;
         setNodes(flowNodes);
         setEdges(flowEdges);
         if (!preserveViewport && json.board) {
           setTimeout(() => {
-            rf.setViewport(
-              {
-                x: json.board.viewportX ?? 80,
-                y: json.board.viewportY ?? 40,
-                zoom: json.board.viewportZoom ?? 0.85,
-              },
-              { duration: 0 }
-            );
-          }, 40);
+            if (seq !== loadSeqRef.current) return;
+            if (flowNodes.length > 0 && !qNodeRef.current) {
+              rf.fitView({ padding: 0.16, duration: 0, maxZoom: 1 });
+            } else {
+              rf.setViewport(
+                {
+                  x: json.board.viewportX ?? 80,
+                  y: json.board.viewportY ?? 40,
+                  zoom: json.board.viewportZoom ?? 0.85,
+                },
+                { duration: 0 }
+              );
+            }
+          }, 50);
         }
         resetHistory();
         setSaveStatus("saved");
       } finally {
-        setLoadingBoard(false);
-        setTimeout(() => {
-          isHydratingRef.current = false;
-        }, 120);
+        if (seq === loadSeqRef.current) {
+          setLoadingBoard(false);
+          setTimeout(() => {
+            if (seq === loadSeqRef.current) {
+              isHydratingRef.current = false;
+            }
+          }, 250);
+        }
       }
     },
     [data.project.id, toFlowNodes, toFlowEdge, setNodes, setEdges, rf, resetHistory, setSaveStatus]
@@ -329,15 +365,17 @@ function CanvasWorkspaceInner() {
     }
   }, [currentBoardId, loadBoard]);
 
-  // Smoothly focus/pan/zoom when jumped bidirectionally from Goals/Tasks
+  // Smoothly focus/pan/zoom ONCE when jumped bidirectionally from Goals/Tasks
   useEffect(() => {
     if (!highlightedNodeId || nodes.length === 0) return;
+    if (lastCenteredNodeRef.current === highlightedNodeId) return;
     const target = nodes.find((n) => n.id === highlightedNodeId);
     if (!target) return;
+    lastCenteredNodeRef.current = highlightedNodeId;
     const cx = target.position.x + ((target.width ?? 280) / 2);
     const cy = target.position.y + ((target.height ?? 140) / 2);
-    rf.setCenter(cx, cy, { zoom: 1.05, duration: 520 });
-    const timer = setTimeout(() => setHighlightedNodeId(null), 4000);
+    rf.setCenter(cx, cy, { zoom: 0.95, duration: 480 });
+    const timer = setTimeout(() => setHighlightedNodeId(null), 3500);
     return () => clearTimeout(timer);
   }, [highlightedNodeId, nodes, rf, setHighlightedNodeId]);
 
@@ -354,10 +392,19 @@ function CanvasWorkspaceInner() {
     return () => registerCanvasListener(null);
   }, [registerCanvasListener, clientId, currentBoardId, loadBoard]);
 
-  // Transactional debounced autosave
+  // Transactional debounced autosave — ALWAYS reads latest refs and refuses to save an unloaded board!
   const persistCanvas = useCallback(
-    async (nextNodes: Node[], nextEdges: Edge[]) => {
-      if (!currentBoardId || !canEdit || isHydratingRef.current) return;
+    async (explicitNodes?: Node[], explicitEdges?: Edge[]) => {
+      if (
+        !currentBoardId ||
+        !canEdit ||
+        isHydratingRef.current ||
+        loadedBoardIdRef.current !== currentBoardId
+      ) {
+        return;
+      }
+      const nextNodes = explicitNodes ?? nodesRef.current;
+      const nextEdges = explicitEdges ?? edgesRef.current;
       setSaveStatus("saving");
       try {
         const frames: RawCanvasFrame[] = nextNodes
@@ -476,16 +523,25 @@ function CanvasWorkspaceInner() {
   );
 
   const scheduleSave = useCallback(
-    (nextNodes: Node[], nextEdges: Edge[]) => {
-      if (!canEdit || isHydratingRef.current) return;
+    (_nextNodes?: Node[], _nextEdges?: Edge[]) => {
+      void _nextNodes;
+      void _nextEdges;
+      if (
+        !canEdit ||
+        isHydratingRef.current ||
+        loadedBoardIdRef.current !== currentBoardId
+      ) {
+        return;
+      }
       dirtyRef.current = true;
       setSaveStatus("unsaved");
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
-        persistCanvas(nextNodes, nextEdges);
-      }, 600);
+        saveTimerRef.current = null;
+        persistCanvas();
+      }, 650);
     },
-    [canEdit, persistCanvas, setSaveStatus]
+    [canEdit, currentBoardId, persistCanvas, setSaveStatus]
   );
 
   // Hydrate live entity records into React Flow nodes (single source of truth!)
@@ -584,37 +640,28 @@ function CanvasWorkspaceInner() {
     (changes: NodeChangeset<Node>) => {
       onNodesChangeBase(changes);
       const list = changes.toArray();
+      // Only autosave on explicit user edits — NEVER on mount/auto-measure `dimensions`!
       const meaningful = list.some(
         (c) =>
-          (c.type === "position" && !c.dragging) ||
-          c.type === "dimensions" ||
+          (c.type === "position" && c.dragging === false) ||
+          (c.type === "dimensions" && c.resizing === false) ||
           c.type === "remove"
       );
-      if (meaningful && canEdit) {
-        setTimeout(() => {
-          setNodes((curr) => {
-            scheduleSave(curr, edges);
-            return curr;
-          });
-        }, 0);
+      if (meaningful && canEdit && !isHydratingRef.current) {
+        scheduleSave();
       }
     },
-    [onNodesChangeBase, canEdit, scheduleSave, edges, setNodes]
+    [onNodesChangeBase, canEdit, scheduleSave]
   );
 
   const handleEdgesChange = useCallback(
     (changes: EdgeChangeset<Edge>) => {
       onEdgesChangeBase(changes);
-      if (changes.toArray().some((c) => c.type === "remove") && canEdit) {
-        setTimeout(() => {
-          setEdges((curr) => {
-            scheduleSave(nodes, curr);
-            return curr;
-          });
-        }, 0);
+      if (changes.toArray().some((c) => c.type === "remove") && canEdit && !isHydratingRef.current) {
+        scheduleSave();
       }
     },
-    [onEdgesChangeBase, canEdit, scheduleSave, nodes, setEdges]
+    [onEdgesChangeBase, canEdit, scheduleSave]
   );
 
   // Connect two nodes — creates real DB goal/task dependencies with cycle prevention!
@@ -1512,9 +1559,22 @@ function CanvasWorkspaceInner() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (saveTimerRef.current) {
+                      clearTimeout(saveTimerRef.current);
+                      saveTimerRef.current = null;
+                    }
+                    if (dirtyRef.current && loadedBoardIdRef.current) {
+                      persistCanvas();
+                    }
                     setSelectedNodeId(null);
                     setSelectedEdgeId(null);
+                    setHighlightedNodeId(null);
+                    lastCenteredNodeRef.current = null;
+                    lastSearchKeyRef.current = `${b.id}|`;
                     setActiveBoardId(b.id);
+                    router.replace(`/projects/${data.project.id}/canvas?boardId=${b.id}`, {
+                      scroll: false,
+                    });
                   }}
                   className="flex-1 truncate text-left cursor-pointer"
                 >
@@ -1582,6 +1642,8 @@ function CanvasWorkspaceInner() {
         ref={containerRef}
         className="relative min-w-0 flex-1 h-full"
         onMouseMove={(e) => {
+          // Only broadcast live cursor when another collaborator is actually connected!
+          if (otherPresence.length === 0) return;
           const flowPos = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
           sendPresence({ cursor: flowPos });
         }}
@@ -1850,11 +1912,6 @@ function CanvasWorkspaceInner() {
             e.preventDefault();
             setSelectedNodeId(node.id);
             setContextMenu({ x: e.clientX, y: e.clientY, nodeId: node.id });
-          }}
-          onMoveEnd={() => {
-            if (!isHydratingRef.current && currentBoardId) {
-              scheduleSave(nodes, edges);
-            }
           }}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="var(--canvas-dot)" />

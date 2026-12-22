@@ -542,8 +542,15 @@ export const documents = pgTable(
     projectId: text("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
+    parentDocumentId: text("parent_document_id"),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    content: text("content").notNull().default(""),
+    icon: text("icon").notNull().default("file-text"),
+    status: text("status")
+      .$type<"draft" | "in_review" | "published">()
+      .notNull()
+      .default("draft"),
     fileUrl: text("file_url"),
     mimeType: text("mime_type"),
     fileSize: integer("file_size"),
@@ -552,6 +559,7 @@ export const documents = pgTable(
     linkedEntityType: text("linked_entity_type"),
     linkedEntityId: text("linked_entity_id"),
     uploadedById: text("uploaded_by_id").references(() => users.id, { onDelete: "set null" }),
+    updatedById: text("updated_by_id").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

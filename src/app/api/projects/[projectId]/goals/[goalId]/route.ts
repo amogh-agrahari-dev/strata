@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/db";
 import { requireUser } from "@/lib/auth/session";
@@ -125,13 +125,14 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ projectId: string; goalId: string }> }
 ) {
   try {
     const user = await requireUser();
     const { projectId, goalId } = await context.params;
     const { project } = await requireProjectAccess(user.id, projectId, "member");
+    const cascade = new URL(req.url).searchParams.get("cascade") === "true";
     const db = await getDb();
 
     const [existing] = await db
@@ -142,24 +143,53 @@ export async function DELETE(
 
     if (!existing) return NextResponse.json({ error: "Goal not found" }, { status: 404 });
 
-    // Re-parent direct children to the deleted goal's parent (preserving sub-tree!)
-    await db
-      .update(schema.goals)
-      .set({ parentGoalId: existing.parentGoalId })
-      .where(eq(schema.goals.parentGoalId, goalId));
+    let idsToDelete = [goalId];
 
-    // Remove canvas nodes referencing this goal so no dangling references remain
+    if (cascade) {
+      // Collect full nested sub-goal subtree to delete cleanly
+      const allGoals = await db
+        .select({ id: schema.goals.id, parentGoalId: schema.goals.parentGoalId })
+        .from(schema.goals)
+        .where(eq(schema.goals.projectId, projectId));
+      const childrenMap = new Map<string, string[]>();
+      for (const g of allGoals) {
+        if (!g.parentGoalId) continue;
+        const list = childrenMap.get(g.parentGoalId) ?? [];
+        list.push(g.id);
+        childrenMap.set(g.parentGoalId, list);
+      }
+      const stack = [goalId];
+      const collected = new Set<string>([goalId]);
+      while (stack.length > 0) {
+        const curr = stack.pop()!;
+        for (const childId of childrenMap.get(curr) ?? []) {
+          if (!collected.has(childId)) {
+            collected.add(childId);
+            stack.push(childId);
+          }
+        }
+      }
+      idsToDelete = Array.from(collected);
+    } else {
+      // Re-parent direct children to the deleted goal's parent (preserving sub-tree!)
+      await db
+        .update(schema.goals)
+        .set({ parentGoalId: existing.parentGoalId })
+        .where(eq(schema.goals.parentGoalId, goalId));
+    }
+
+    // Remove canvas nodes referencing deleted goals so no dangling references remain
     await db
       .delete(schema.canvasNodes)
       .where(
         and(
           eq(schema.canvasNodes.projectId, projectId),
           eq(schema.canvasNodes.entityType, "goal"),
-          eq(schema.canvasNodes.entityId, goalId)
+          inArray(schema.canvasNodes.entityId, idsToDelete)
         )
       );
 
-    await db.delete(schema.goals).where(eq(schema.goals.id, goalId));
+    await db.delete(schema.goals).where(inArray(schema.goals.id, idsToDelete));
     await recomputeGoalDependencies(projectId, project.workspaceId, user.id);
     const projectProgress = await recalculateProjectProgress(projectId);
 
@@ -171,6 +201,7 @@ export async function DELETE(
       entityType: "goal",
       entityId: goalId,
       entityTitle: existing.title,
+      metadata: { cascade, deletedCount: idsToDelete.length },
     });
 
     broadcastProject(projectId, {
@@ -181,7 +212,11 @@ export async function DELETE(
       timestamp: Date.now(),
     });
 
-    return NextResponse.json({ ok: true, projectProgress });
+    return NextResponse.json({
+      ok: true,
+      deletedCount: idsToDelete.length,
+      projectProgress,
+    });
   } catch (err) {
     return apiError(err);
   }

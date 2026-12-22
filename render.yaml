@@ -18,3 +18,11 @@ services:
         sync: false
       - key: NEXT_PUBLIC_APP_URL
         sync: false
+      - key: APPWRITE_ENDPOINT
+        value: https://cloud.appwrite.io/v1
+      - key: APPWRITE_PROJECT_ID
+        sync: false
+      - key: APPWRITE_BUCKET_ID
+        sync: false
+      - key: APPWRITE_API_KEY
+        sync: false

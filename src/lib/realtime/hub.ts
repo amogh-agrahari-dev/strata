@@ -1,6 +1,38 @@
-// Real-time collaboration hub backed by Server-Sent Events (SSE).
-// Works seamlessly across multiple browser tabs, sessions, and users in real time.
-// Can be swapped to Redis Pub/Sub or Liveblocks when scaling horizontally.
+// Real-time collaboration hub backed by Liveblocks (when LIVEBLOCKS_SECRET_KEY is set)
+// with an automatic in-memory Server-Sent Events (SSE) fallback for local/single-server hosting.
+
+import { Liveblocks } from "@liveblocks/node";
+import { after } from "next/server";
+
+export function getLiveblocksRoomId(projectId: string): string {
+  return `strata:project:${projectId}`;
+}
+
+export function isLiveblocksEnabled(): boolean {
+  return Boolean(process.env.LIVEBLOCKS_SECRET_KEY?.trim());
+}
+
+let cachedLiveblocks: Liveblocks | null = null;
+let cachedLiveblocksKey = "";
+
+function getLiveblocksNode(): Liveblocks | null {
+  const secret = process.env.LIVEBLOCKS_SECRET_KEY?.trim();
+  if (!secret) return null;
+  if (!cachedLiveblocks || cachedLiveblocksKey !== secret) {
+    cachedLiveblocks = new Liveblocks({ secret });
+    cachedLiveblocksKey = secret;
+  }
+  return cachedLiveblocks;
+}
+
+const LIVEBLOCKS_BROADCAST_TYPES = new Set<RealtimeEventType>([
+  "canvas_updated",
+  "board_updated",
+  "entity_updated",
+  "comment_added",
+  "activity_added",
+  "notification_added",
+]);
 
 export interface PresenceState {
   clientId: string;
@@ -134,12 +166,38 @@ export function getPresence(projectId: string): PresenceState[] {
 
 export function broadcastProject(projectId: string, event: RealtimeEvent): void {
   const ch = channels.get(projectId);
-  if (!ch) return;
-  for (const sub of ch.subscribers.values()) {
-    try {
-      sub.send(event);
-    } catch {
-      ch.subscribers.delete(sub.id);
+  if (ch) {
+    for (const sub of ch.subscribers.values()) {
+      try {
+        sub.send(event);
+      } catch {
+        ch.subscribers.delete(sub.id);
+      }
+    }
+  }
+
+  // Relay data/mutation events through Liveblocks for cross-instance serverless sync (Vercel)
+  if (LIVEBLOCKS_BROADCAST_TYPES.has(event.type)) {
+    const lb = getLiveblocksNode();
+    if (lb) {
+      const sendTask = () =>
+        lb
+          .broadcastEvent(
+            getLiveblocksRoomId(projectId),
+            JSON.parse(JSON.stringify(event))
+          )
+          .catch((err) => {
+            // Liveblocks returns 404 when no client has joined the room yet (normal — nothing to broadcast to)
+            const msg = err instanceof Error ? err.message : String(err);
+            if (!/room not found|404/i.test(msg)) {
+              console.error("[Liveblocks broadcastEvent error]", msg);
+            }
+          });
+      try {
+        after(sendTask);
+      } catch {
+        void sendTask();
+      }
     }
   }
 }

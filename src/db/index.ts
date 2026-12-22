@@ -40,6 +40,7 @@ async function initDatabase(): Promise<AppDatabase> {
     const pgDb = drizzlePostgres(client, { schema }) as unknown as AppDatabase;
 
     // Fast-path check: only run full idempotent DDL bootstrap if schema is empty
+    // Always run lightweight column upgrades on documents so existing deployments stay in sync
     try {
       const check = await client.unsafe(
         "SELECT to_regclass('public.users') AS exists"
@@ -49,6 +50,14 @@ async function initDatabase(): Promise<AppDatabase> {
         for (const stmt of bootstrapSql) {
           await client.unsafe(stmt);
         }
+      } else {
+        await client.unsafe(`
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS parent_document_id TEXT;
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS content TEXT NOT NULL DEFAULT '';
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT 'file-text';
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
+          ALTER TABLE documents ADD COLUMN IF NOT EXISTS updated_by_id TEXT REFERENCES users(id) ON DELETE SET NULL;
+        `);
       }
     } catch {
       for (const stmt of bootstrapSql) {

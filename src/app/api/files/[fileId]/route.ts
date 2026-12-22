@@ -24,7 +24,7 @@ export async function GET(
     if (!att) return NextResponse.json({ error: "File not found" }, { status: 404 });
     await requireProjectAccess(user.id, att.projectId, "viewer");
 
-    const data = readStoredFile(att.storageKey);
+    const data = await readStoredFile(att.storageKey);
     if (!data) return NextResponse.json({ error: "Stored file missing" }, { status: 404 });
 
     return new Response(new Uint8Array(data), {

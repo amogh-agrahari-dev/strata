@@ -311,8 +311,12 @@ export const bootstrapSql: string[] = [
   `CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
     project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    parent_document_id TEXT,
     name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    icon TEXT NOT NULL DEFAULT 'file-text',
+    status TEXT NOT NULL DEFAULT 'draft',
     file_url TEXT,
     mime_type TEXT,
     file_size INTEGER,
@@ -321,10 +325,17 @@ export const bootstrapSql: string[] = [
     linked_entity_type TEXT,
     linked_entity_id TEXT,
     uploaded_by_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+    updated_by_id TEXT REFERENCES users(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );`,
   `CREATE INDEX IF NOT EXISTS documents_project_idx ON documents (project_id);`,
+  // Idempotent upgrades for existing databases
+  `ALTER TABLE documents ADD COLUMN IF NOT EXISTS parent_document_id TEXT;`,
+  `ALTER TABLE documents ADD COLUMN IF NOT EXISTS content TEXT NOT NULL DEFAULT '';`,
+  `ALTER TABLE documents ADD COLUMN IF NOT EXISTS icon TEXT NOT NULL DEFAULT 'file-text';`,
+  `ALTER TABLE documents ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';`,
+  `ALTER TABLE documents ADD COLUMN IF NOT EXISTS updated_by_id TEXT REFERENCES users(id) ON DELETE SET NULL;`,
 
   `CREATE TABLE IF NOT EXISTS attachments (
     id TEXT PRIMARY KEY,
